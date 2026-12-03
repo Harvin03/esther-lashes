@@ -582,24 +582,45 @@
 
                     <div style="margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--border);">
                         <p style="color: var(--gold); font-weight: 700; font-size: 0.85rem; text-transform: uppercase; margin-bottom: 10px;">
-                            📄 Exportar y Enviar Cuadre Quincenal
+                            📄 Reporte PDF Manual y Envío (Clientas, Total, Gastos y Neto)
                         </p>
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
                             <button type="button" onclick="descargarCuadrePDF()" class="btn-primary" style="padding: 11px; font-size: 0.82rem;">
                                 ⬇️ Descargar PDF
                             </button>
                             <button type="button" onclick="enviarCuadreWhatsApp()" class="btn-secondary">
-                                💬 Enviar por WhatsApp
+                                💬 PDF + WhatsApp
                             </button>
                         </div>
 
                         <div style="display: flex; gap: 8px; margin-top: 8px;">
-                            <input type="email" id="correoDestinoCuadre" placeholder="Tu correo (ej: harvin@correo.com)" style="flex: 2; padding: 10px 12px; font-size: 0.88rem;">
+                            <input type="email" id="correoDestinoCuadre" placeholder="Correo puntual (ej: harvin@correo.com)" style="flex: 2; padding: 10px 12px; font-size: 0.88rem;">
                             <button type="button" onclick="enviarCuadreCorreo()" class="btn-secondary" style="flex: 1; white-space: nowrap;">
-                                ✉️ Enviar Correo
+                                ✉️ Enviar PDF Correo
                             </button>
                         </div>
                         <p id="estadoEnvioCuadre" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 6px;"></p>
+                    </div>
+
+                    <!-- DESTINATARIOS FIJOS PARA ENVÍO AUTOMÁTICO DÍAS 15 Y 30 -->
+                    <div style="margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--border);">
+                        <p style="color: var(--gold); font-weight: 700; font-size: 0.82rem; text-transform: uppercase; margin-bottom: 6px;">
+                            ⏰ Destinatarios Fijos Automáticos (Días 15 y 30)
+                        </p>
+                        <p style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 10px;">
+                            Agrega los correos y números de WhatsApp fijos a donde se enviará el reporte quincenal los días 15 y 30.
+                        </p>
+
+                        <form id="recipientForm" onsubmit="agregarDestinatarioFijo(event)" style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
+                            <select id="tipoDestinatario" style="flex: 1; min-width: 120px; padding: 10px; font-size: 0.85rem;">
+                                <option value="email">Correo Electrónico</option>
+                                <option value="whatsapp">WhatsApp (con código país)</option>
+                            </select>
+                            <input type="text" id="valorDestinatario" required placeholder="Ej: correo@dominio.com o 18095551234" style="flex: 2; min-width: 180px; padding: 10px 12px; font-size: 0.85rem;">
+                            <button type="submit" class="btn-secondary" style="padding: 10px 14px;">➕ Guardar</button>
+                        </form>
+
+                        <div id="listaDestinatariosFijos" style="display: flex; flex-direction: column; gap: 6px;"></div>
                     </div>
 
                     <div id="comparativaMensualContainer" style="margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border);"></div>
@@ -705,6 +726,7 @@
         let facturaEnEdicion = null;
         let catalogoServiciosGlobal = [];
         let ultimoResumenCuadre = null;
+        let destinatariosFijos = [];
 
         function esCategoriaUnas(cat) {
             if (!cat) return false;
@@ -876,6 +898,7 @@
                 cargarServicios().then(() => {
                     cargarCierreDiario();
                     poblarSelectorMesesYBalance();
+                    cargarDestinatariosFijos();
                     cargarHistorialCierres();
                 });
             }
@@ -1558,13 +1581,26 @@
                 let totalUnas = 0;
                 let cantidadServiciosUnas = 0;
                 let detalleServiciosUnas = [];
+                let listadoClientasTexto = [];
+                let listadoClientasHtml = '';
 
                 ventas.forEach(v => {
                     const f = new Date(v.createdAt);
                     if (f.getFullYear() === anioSel && f.getMonth() === mesIdxSel) {
                         const d = f.getDate();
                         if ((esPrimeraQuincena && d <= 15) || (!esPrimeraQuincena && d > 15)) {
-                            totalIngresosQuincena += v.services.reduce((acc, s) => acc + (parseFloat(s.precioUnitario) || 0), 0);
+                            const montoVenta = v.services.reduce((acc, s) => acc + (parseFloat(s.precioUnitario) || 0), 0);
+                            totalIngresosQuincena += montoVenta;
+
+                            const nombresSrv = v.services.map(s => s.nombreServicio).join(', ');
+                            const fechaCorta = f.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' });
+                            listadoClientasTexto.push(`[${fechaCorta}] ${v.clientName}: $${montoVenta.toFixed(2)} (${nombresSrv})`);
+                            listadoClientasHtml += `
+                                <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-color); padding: 7px 11px; border-radius: 8px; margin-bottom: 5px; font-size: 0.82rem;">
+                                    <span>👤 <b>${v.clientName}</b> <span style="color: var(--text-muted);">(${fechaCorta} - ${nombresSrv})</span></span>
+                                    <b style="color: var(--gold);">$${montoVenta.toFixed(2)}</b>
+                                </div>
+                            `;
 
                             v.services.forEach(s => {
                                 const cat = s.categoria || obtenerCategoriaServicioPorId(s.serviceId, s.nombreServicio);
@@ -1612,16 +1648,20 @@
                 contenedor.innerHTML = `
                     <p style="color: var(--gold); font-weight: 600; margin-bottom: 10px; text-transform: capitalize; font-size: 0.85rem;">Periodo: ${nombreMes} — ${nombreQuincena}</p>
                     <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 0.95rem;">
-                        <span>Ingresos Totales del Periodo:</span>
+                        <span>Monto Total Bruto:</span>
                         <b style="color: var(--gold);">+$${totalIngresosQuincena.toFixed(2)}</b>
                     </div>
                     <div style="display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 0.95rem;">
-                        <span>Gastos Registrados en el Periodo:</span>
+                        <span>Gastos Registrados:</span>
                         <b style="color: #ff6b6b;">-$${totalGastosQuincena.toFixed(2)}</b>
                     </div>
                     <div style="background: var(--bg-color); padding: 12px; border-radius: 10px; border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
-                        <span style="font-weight: bold; font-size: 0.9rem;">Ganancia Neta Limpia:</span>
+                        <span style="font-weight: bold; font-size: 0.9rem;">Monto Neto (después de gastos):</span>
                         <b style="color: ${gananciaNeta >= 0 ? 'var(--gold)' : '#ff6b6b'}; font-size: 1.2rem;">$${gananciaNeta.toFixed(2)}</b>
+                    </div>
+                    <p style="color: var(--text-muted); font-size: 0.8rem; margin-bottom: 8px;">Clientas en esta quincena (${listadoClientasTexto.length}):</p>
+                    <div style="max-height: 150px; overflow-y: auto; margin-bottom: 12px;">
+                        ${listadoClientasHtml || '<p style="color: var(--text-muted); font-size: 0.8rem; text-align: center;">No hay clientas registradas en esta quincena.</p>'}
                     </div>
                     <p style="color: var(--text-muted); font-size: 0.8rem; margin-bottom: 8px;">Listado de gastos en esta quincena:</p>
                     <div style="max-height: 150px; overflow-y: auto;">
@@ -1652,6 +1692,7 @@
                     gananciaNeta,
                     totalUnas,
                     cantidadServiciosUnas,
+                    clientasDetalle: listadoClientasTexto,
                     gastosDetalle: listaGastosTexto,
                     unasDetalle: detalleServiciosUnas
                 };
@@ -1708,18 +1749,20 @@
 
         function construirTextoCuadre(r) {
             const lineas = [
-                'ESTHER LASHES - CUADRE QUINCENAL',
+                'ESTHER LASHES - REPORTE QUINCENAL',
                 `Periodo: ${r.periodo}`,
                 '----------------------------------------',
-                `Ingresos Totales: $${r.ingresos.toFixed(2)}`,
+                `Monto Total Bruto: $${r.ingresos.toFixed(2)}`,
                 `Gastos del Periodo: -$${r.gastos.toFixed(2)}`,
-                `Ganancia Neta Limpia: $${r.gananciaNeta.toFixed(2)}`,
+                `Monto Neto (despues de gastos): $${r.gananciaNeta.toFixed(2)}`,
                 '----------------------------------------',
-                `CUADRE APARTE UNAS / MANICURA / PEDICURA: $${r.totalUnas.toFixed(2)} (${r.cantidadServiciosUnas} servicios)`,
-                ...(r.unasDetalle.length ? r.unasDetalle.map(u => `  - ${u}`) : ['  Sin servicios de unas']),
+                'Listado de Clientas:',
+                ...(r.clientasDetalle && r.clientasDetalle.length ? r.clientasDetalle.map(c => `  - ${c}`) : ['  Sin clientas registradas']),
                 '----------------------------------------',
-                'Gastos registrados:',
-                ...(r.gastosDetalle.length ? r.gastosDetalle.map(g => `  - ${g}`) : ['  Sin gastos registrados'])
+                'Gastos Registrados:',
+                ...(r.gastosDetalle.length ? r.gastosDetalle.map(g => `  - ${g}`) : ['  Sin gastos registrados']),
+                '----------------------------------------',
+                `Cuadre Aparte Unas/Manicura/Pedicura: $${r.totalUnas.toFixed(2)} (${r.cantidadServiciosUnas} servicios)`
             ];
             return lineas.join('\n');
         }
@@ -1735,11 +1778,11 @@
 
         function generarBlobPDF(texto) {
             const lineas = texto.split('\n');
-            let streamOps = ['BT', '/F1 11 Tf', '45 750 Td', '15 TL'];
+            let streamOps = ['BT', '/F1 11 Tf', '45 750 Td', '14 TL'];
             lineas.forEach((linea, idx) => {
                 const segura = escaparPdfTexto(linea);
                 if (idx === 0) {
-                    streamOps.push(`/F1 14 Tf (${segura}) Tj /F1 10 Tf`);
+                    streamOps.push(`/F1 14 Tf (${segura}) Tj /F1 9 Tf`);
                 } else {
                     streamOps.push(`T* (${segura}) Tj`);
                 }
@@ -1771,6 +1814,18 @@
             return new Blob([parts.join('') + xref + trailer], { type: 'application/pdf' });
         }
 
+        function blobToBase64(blob) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    const base64 = reader.result.split(',')[1];
+                    resolve(base64);
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            });
+        }
+
         async function descargarCuadrePDF() {
             if (!ultimoResumenCuadre) await cargarBalanceQuincenal();
             if (!ultimoResumenCuadre) return;
@@ -1780,39 +1835,48 @@
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             const slug = ultimoResumenCuadre.periodo.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+            const filename = `cuadre_esther_lashes_${slug}.pdf`;
             a.href = url;
-            a.download = `cuadre_esther_lashes_${slug}.pdf`;
+            a.download = filename;
             document.body.appendChild(a);
             a.click();
             a.remove();
             URL.revokeObjectURL(url);
+            return { blob, filename };
         }
 
         async function enviarCuadreWhatsApp() {
             if (!ultimoResumenCuadre) await cargarBalanceQuincenal();
             if (!ultimoResumenCuadre) return;
 
-            const texto = construirTextoCuadre(ultimoResumenCuadre);
-            const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
-            window.open(url, '_blank');
+            await descargarCuadrePDF();
+            const texto = construirTextoCuadre(ultimoResumenCuadre) + '\n\n(Se descargo el archivo PDF para adjuntarlo en el chat)';
+            const waFijo = destinatariosFijos.find(d => d.tipo === 'whatsapp');
+            const baseUrl = waFijo ? `https://wa.me/${waFijo.valor}` : 'https://wa.me/';
+            window.open(`${baseUrl}?text=${encodeURIComponent(texto)}`, '_blank');
         }
 
         async function enviarCuadreCorreo() {
             if (!ultimoResumenCuadre) await cargarBalanceQuincenal();
             if (!ultimoResumenCuadre) return;
 
-            const email = document.getElementById('correoDestinoCuadre').value.trim();
+            const emailInput = document.getElementById('correoDestinoCuadre').value.trim();
+            const correoFijo = destinatariosFijos.find(d => d.tipo === 'email');
+            const email = emailInput || (correoFijo ? correoFijo.valor : '');
             const estadoEl = document.getElementById('estadoEnvioCuadre');
             const texto = construirTextoCuadre(ultimoResumenCuadre);
 
             if (!email) {
                 estadoEl.style.color = '#ff6b6b';
-                estadoEl.innerText = '⚠️ Escribe primero el correo donde quieres recibir el cuadre.';
+                estadoEl.innerText = '⚠️ Escribe un correo o guarda un correo fijo primero.';
                 return;
             }
 
             estadoEl.style.color = 'var(--gold)';
-            estadoEl.innerText = 'Enviando cuadre por correo...';
+            estadoEl.innerText = 'Generando PDF y enviando correo...';
+
+            const { blob, filename } = await descargarCuadrePDF();
+            const pdfBase64 = await blobToBase64(blob);
 
             try {
                 const res = await fetch(`${API_URL}/reports/send-email`, {
@@ -1820,8 +1884,10 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         email,
-                        subject: `Cuadre Quincenal - ${ultimoResumenCuadre.periodo} (Esther Lashes)`,
-                        summaryText: texto
+                        subject: `Cuadre Quincenal PDF - ${ultimoResumenCuadre.periodo} (Esther Lashes)`,
+                        summaryText: texto,
+                        pdfBase64,
+                        pdfFilename: filename
                     })
                 });
                 const data = await res.json();
@@ -1831,12 +1897,63 @@
                 } else {
                     const mailtoUrl = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Cuadre Quincenal - Esther Lashes')}&body=${encodeURIComponent(texto)}`;
                     estadoEl.style.color = 'var(--gold-light)';
-                    estadoEl.innerHTML = `⚠️ ${data.error} <a href="${mailtoUrl}" style="color: var(--gold); text-decoration: underline;">Abrir en tu app de correo</a>`;
+                    estadoEl.innerHTML = `⚠️ ${data.error} El PDF ya se descargó para adjuntarlo. <a href="${mailtoUrl}" style="color: var(--gold); text-decoration: underline;">Abrir app de correo</a>`;
                 }
             } catch (err) {
                 estadoEl.style.color = '#ff6b6b';
                 estadoEl.innerText = 'Error al intentar enviar el correo.';
             }
+        }
+
+        async function cargarDestinatariosFijos() {
+            try {
+                const res = await fetch(`${API_URL}/report-recipients`);
+                destinatariosFijos = await res.json();
+                const cont = document.getElementById('listaDestinatariosFijos');
+                if (!cont) return;
+
+                if (destinatariosFijos.length === 0) {
+                    cont.innerHTML = `<p style="font-size: 0.78rem; color: var(--text-muted); text-align: center;">No hay correos ni WhatsApps fijos registrados.</p>`;
+                    return;
+                }
+
+                cont.innerHTML = destinatariosFijos.map(d => `
+                    <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-color); padding: 7px 11px; border-radius: 8px; border: 1px solid var(--border); font-size: 0.82rem;">
+                        <span>${d.tipo === 'email' ? '✉️' : '💬'} <b>${d.valor}</b> <span class="badge">${d.tipo}</span></span>
+                        <button type="button" onclick="eliminarDestinatarioFijo('${d._id}')" style="background: none; border: none; color: #ff6b6b; cursor: pointer; font-weight: bold;">❌</button>
+                    </div>
+                `).join('');
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function agregarDestinatarioFijo(e) {
+            e.preventDefault();
+            const tipo = document.getElementById('tipoDestinatario').value;
+            const valor = document.getElementById('valorDestinatario').value.trim();
+            if (!valor) return;
+
+            const res = await fetch(`${API_URL}/report-recipients`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tipo, valor })
+            });
+
+            const data = await res.json();
+            if (res.ok) {
+                document.getElementById('valorDestinatario').value = '';
+                cargarDestinatariosFijos();
+                alert('✨ Destinatario fijo guardado para los cortes de los días 15 y 30.');
+            } else {
+                alert(`⚠️ ${data.error || 'No se pudo guardar el destinatario.'}`);
+            }
+        }
+
+        async function eliminarDestinatarioFijo(id) {
+            if (!confirm('¿Eliminar este destinatario fijo?')) return;
+            const res = await fetch(`${API_URL}/report-recipients/${id}`, { method: 'DELETE' });
+            if (res.ok) cargarDestinatariosFijos();
         }
 
         async function eliminarGasto(id) {

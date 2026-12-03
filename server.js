@@ -6,7 +6,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 app.use(cors());
 
 const MONGO_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/esther_lashes';
@@ -80,6 +80,15 @@ const ExpenseSchema = new mongoose.Schema({
     createdAt: { type: Date, default: Date.now }
 });
 const Expense = mongoose.model('Expense', ExpenseSchema);
+
+// DESTINATARIOS FIJOS PARA ENVÍO AUTOMÁTICO (DÍAS 15 Y 30)
+const ReportRecipientSchema = new mongoose.Schema({
+    tipo: { type: String, enum: ['email', 'whatsapp'], required: true },
+    valor: { type: String, required: true },
+    ultimoEnvioClave: { type: String, default: '' },
+    createdAt: { type: Date, default: Date.now }
+});
+const ReportRecipient = mongoose.model('ReportRecipient', ReportRecipientSchema);
 
 
 // ==========================================
@@ -383,43 +392,238 @@ app.delete('/api/expenses/:id', async (req, res) => {
 });
 
 // ==========================================
-// 5. ENVÍO DE CUADRE QUINCENAL POR CORREO
+// 5. DESTINATARIOS FIJOS Y ENVÍO DE REPORTE PDF
 // ==========================================
+
+app.get('/api/report-recipients', async (req, res) => {
+    try {
+        const recipients = await ReportRecipient.find().sort({ createdAt: -1 });
+        res.json(recipients);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.post('/api/report-recipients', async (req, res) => {
+    try {
+        const { tipo, valor } = req.body;
+        if (!tipo || !valor || !valor.trim()) {
+            return res.status(400).json({ error: 'Indica el tipo y el correo o número de WhatsApp.' });
+        }
+        const limpio = tipo === 'whatsapp' ? valor.replace(/[^\d]/g, '') : valor.trim().toLowerCase();
+        if (!limpio) {
+            return res.status(400).json({ error: 'Valor inválido.' });
+        }
+        const existente = await ReportRecipient.findOne({ tipo, valor: limpio });
+        if (existente) {
+            return res.status(400).json({ error: 'Ese destinatario ya está guardado.' });
+        }
+        const nuevo = new ReportRecipient({ tipo, valor: limpio });
+        await nuevo.save();
+        res.status(201).json(nuevo);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+app.delete('/api/report-recipients/:id', async (req, res) => {
+    try {
+        await ReportRecipient.findByIdAndDelete(req.params.id);
+        res.json({ message: 'Destinatario eliminado' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+async function enviarCorreoCuadre({ email, subject, summaryText, pdfBase64, pdfFilename }) {
+    const mailUser = process.env.SMTP_USER || process.env.GMAIL_USER;
+    const mailPass = process.env.SMTP_PASS || process.env.GMAIL_PASS;
+
+    if (!mailUser || !mailPass) {
+        return {
+            ok: false,
+            status: 501,
+            error: 'Configura SMTP_USER y SMTP_PASS en tu archivo .env para envío automático/directo por correo.'
+        };
+    }
+
+    const nodemailer = require('nodemailer');
+    const transporter = nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user: mailUser, pass: mailPass }
+    });
+
+    const attachments = [];
+    if (pdfBase64) {
+        attachments.push({
+            filename: pdfFilename || 'cuadre_quincenal_esther_lashes.pdf',
+            content: Buffer.from(pdfBase64, 'base64'),
+            contentType: 'application/pdf'
+        });
+    }
+
+    await transporter.sendMail({
+        from: `"Esther Lashes POS" <${mailUser}>`,
+        to: email,
+        subject: subject || 'Cuadre Quincenal - Esther Lashes',
+        text: summaryText,
+        attachments
+    });
+
+    return { ok: true, message: `Reporte PDF enviado a ${email}` };
+}
 
 app.post('/api/reports/send-email', async (req, res) => {
     try {
-        const { email, subject, summaryText } = req.body;
+        const { email, subject, summaryText, pdfBase64, pdfFilename } = req.body;
         if (!email || !summaryText) {
             return res.status(400).json({ error: 'Falta el correo o el resumen del cuadre.' });
         }
 
-        const mailUser = process.env.SMTP_USER || process.env.GMAIL_USER;
-        const mailPass = process.env.SMTP_PASS || process.env.GMAIL_PASS;
-
-        if (!mailUser || !mailPass) {
-            return res.status(501).json({
-                error: 'Configura SMTP_USER y SMTP_PASS en tu archivo .env para envío directo desde el servidor. Mientras tanto puedes descargar el PDF o enviarlo por WhatsApp.'
-            });
+        const resultado = await enviarCorreoCuadre({ email, subject, summaryText, pdfBase64, pdfFilename });
+        if (!resultado.ok) {
+            return res.status(resultado.status || 500).json({ error: resultado.error });
         }
-
-        const nodemailer = require('nodemailer');
-        const transporter = nodemailer.createTransport({
-            service: 'gmail',
-            auth: { user: mailUser, pass: mailPass }
-        });
-
-        await transporter.sendMail({
-            from: `"Esther Lashes POS" <${mailUser}>`,
-            to: email,
-            subject: subject || 'Cuadre Quincenal - Esther Lashes',
-            text: summaryText
-        });
-
-        res.json({ message: 'Correo enviado correctamente.' });
+        res.json({ message: resultado.message });
     } catch (err) {
         res.status(500).json({ error: 'No se pudo enviar el correo: ' + err.message });
     }
 });
+
+function generarPdfBufferEnServidor(texto) {
+    const limpiar = (s) => s
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/\\/g, '\\\\')
+        .replace(/\(/g, '\\(')
+        .replace(/\)/g, '\\)')
+        .replace(/[^\x20-\x7E]/g, ' ');
+
+    const lineas = texto.split('\n');
+    let streamOps = ['BT', '/F1 11 Tf', '45 750 Td', '14 TL'];
+    lineas.forEach((linea, idx) => {
+        const segura = limpiar(linea);
+        if (idx === 0) {
+            streamOps.push(`/F1 14 Tf (${segura}) Tj /F1 9 Tf`);
+        } else {
+            streamOps.push(`T* (${segura}) Tj`);
+        }
+    });
+    streamOps.push('ET');
+    const contentStream = streamOps.join('\n');
+
+    const obj1 = '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n';
+    const obj2 = '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n';
+    const obj3 = '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n';
+    const obj4 = `4 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}\nendstream\nendobj\n`;
+    const obj5 = '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n';
+
+    const header = '%PDF-1.4\n';
+    const parts = [header, obj1, obj2, obj3, obj4, obj5];
+    let offset = 0;
+    const offsets = [];
+    parts.forEach((p, i) => {
+        if (i > 0) offsets.push(offset);
+        offset += p.length;
+    });
+
+    let xref = `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`;
+    offsets.forEach(off => {
+        xref += `${String(off).padStart(10, '0')} 00000 n \n`;
+    });
+    const trailer = `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF`;
+
+    return Buffer.from(parts.join('') + xref + trailer, 'utf8');
+}
+
+async function verificarEnvioAutomaticoQuincena() {
+    try {
+        const ahora = new Date();
+        const dia = ahora.getDate();
+        if (dia !== 15 && dia !== 30) return;
+
+        const claveCorte = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-d${dia}`;
+        const correos = await ReportRecipient.find({ tipo: 'email', ultimoEnvioClave: { $ne: claveCorte } });
+        if (correos.length === 0) return;
+
+        const esPrimera = dia === 15;
+        const anio = ahora.getFullYear();
+        const mes = ahora.getMonth();
+
+        const ventas = await Sale.find().sort({ createdAt: -1 });
+        const gastos = await Expense.find().sort({ createdAt: -1 });
+
+        let totalIngresos = 0;
+        const clientasLineas = [];
+
+        ventas.forEach(v => {
+            const f = new Date(v.createdAt);
+            if (f.getFullYear() === anio && f.getMonth() === mes) {
+                const d = f.getDate();
+                if ((esPrimera && d <= 15) || (!esPrimera && d > 15 && d <= 30)) {
+                    const montoVenta = v.services.reduce((acc, s) => acc + (Number(s.precioUnitario) || 0), 0);
+                    totalIngresos += montoVenta;
+                    const srvNombres = v.services.map(s => s.nombreServicio).join(', ');
+                    const fechaCorta = f.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' });
+                    clientasLineas.push(`  - [${fechaCorta}] ${v.clientName}: $${montoVenta.toFixed(2)} (${srvNombres})`);
+                }
+            }
+        });
+
+        let totalGastos = 0;
+        const gastosLineas = [];
+        gastos.forEach(g => {
+            const f = new Date(g.createdAt || Date.now());
+            if (f.getFullYear() === anio && f.getMonth() === mes) {
+                const d = f.getDate();
+                if ((esPrimera && d <= 15) || (!esPrimera && d > 15 && d <= 30)) {
+                    const montoG = Number(g.monto) || 0;
+                    totalGastos += montoG;
+                    gastosLineas.push(`  - ${g.descripcion}: -$${montoG.toFixed(2)}`);
+                }
+            }
+        });
+
+        const neto = totalIngresos - totalGastos;
+        const nombrePeriodo = `${ahora.toLocaleString('es-ES', { month: 'long', year: 'numeric' })} - ${esPrimera ? '1ra Quincena (Dias 1 al 15)' : '2da Quincena (Dias 16 al 30)'}`;
+
+        const resumen = [
+            'ESTHER LASHES - REPORTE AUTOMATICO QUINCENAL',
+            `Periodo: ${nombrePeriodo}`,
+            '--------------------------------------------------',
+            `Monto Total Bruto: $${totalIngresos.toFixed(2)}`,
+            `Total Gastos: -$${totalGastos.toFixed(2)}`,
+            `Monto Neto (despues de gastos): $${neto.toFixed(2)}`,
+            '--------------------------------------------------',
+            'Listado de Clientas:',
+            ...(clientasLineas.length ? clientasLineas : ['  Sin clientas en este periodo']),
+            '--------------------------------------------------',
+            'Gastos:',
+            ...(gastosLineas.length ? gastosLineas : ['  Sin gastos en este periodo'])
+        ].join('\n');
+
+        const pdfBuffer = generarPdfBufferEnServidor(resumen);
+        const pdfBase64 = pdfBuffer.toString('base64');
+
+        for (const dest of correos) {
+            const envio = await enviarCorreoCuadre({
+                email: dest.valor,
+                subject: `Reporte PDF Quincenal (${claveCorte}) - Esther Lashes`,
+                summaryText: resumen,
+                pdfBase64,
+                pdfFilename: `reporte_quincenal_${claveCorte}.pdf`
+            });
+            if (envio.ok) {
+                dest.ultimoEnvioClave = claveCorte;
+                await dest.save();
+            }
+        }
+    } catch (err) {
+        console.error('Error en envío automático de quincena:', err.message);
+    }
+}
+
+setInterval(verificarEnvioAutomaticoQuincena, 60 * 60 * 1000);
+setTimeout(verificarEnvioAutomaticoQuincena, 10000);
 
 app.use(express.static('public'));
 
