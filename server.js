@@ -55,6 +55,7 @@ const SaleSchema = new mongoose.Schema({
     services: [{
         serviceId: { type: mongoose.Schema.Types.ObjectId, ref: 'Service' },
         nombreServicio: String,
+        categoria: { type: String, default: '' },
         precioUnitario: Number
     }],
     metodoPago: { type: String, required: true },
@@ -73,7 +74,6 @@ const closureSchema = new mongoose.Schema({
 });
 const Closure = mongoose.model('Closure', closureSchema);
 
-// NUEVO MODELO DE GASTOS QUINCENALES
 const ExpenseSchema = new mongoose.Schema({
     descripcion: { type: String, required: true },
     monto: { type: Number, required: true },
@@ -270,9 +270,18 @@ app.get('/api/sales', async (req, res) => {
 app.post('/api/sales', async (req, res) => {
     try {
         const { clientName, services, metodoPago } = req.body;
+        const serviciosEnriquecidos = [];
+
         if (services && services.length > 0) {
             for (const item of services) {
                 const serviceData = await Service.findById(item.serviceId);
+                serviciosEnriquecidos.push({
+                    serviceId: item.serviceId,
+                    nombreServicio: item.nombreServicio || (serviceData ? serviceData.nombre : 'Servicio'),
+                    categoria: item.categoria || (serviceData ? serviceData.categoria : ''),
+                    precioUnitario: Number(item.precioUnitario) || 0
+                });
+
                 if (serviceData && serviceData.insumosNecesarios) {
                     for (const insumo of serviceData.insumosNecesarios) {
                         await Inventory.findByIdAndUpdate(insumo.inventoryId, {
@@ -282,7 +291,7 @@ app.post('/api/sales', async (req, res) => {
                 }
             }
         }
-        const newSale = new Sale({ clientName, services, metodoPago });
+        const newSale = new Sale({ clientName, services: serviciosEnriquecidos, metodoPago });
         await newSale.save();
         res.status(201).json({ message: 'Venta registrada', newSale });
     } catch (err) {
@@ -342,7 +351,7 @@ app.delete('/api/closures/:id', async (req, res) => {
 });
 
 // ==========================================
-// 4. NUEVAS RUTAS DE GASTOS QUINCENALES
+// 4. RUTAS DE GASTOS QUINCENALES
 // ==========================================
 
 app.get('/api/expenses', async (req, res) => {
@@ -370,6 +379,45 @@ app.delete('/api/expenses/:id', async (req, res) => {
         res.json({ message: 'Gasto eliminado correctamente' });
     } catch (err) {
         res.status(500).json({ error: err.message });
+    }
+});
+
+// ==========================================
+// 5. ENVÍO DE CUADRE QUINCENAL POR CORREO
+// ==========================================
+
+app.post('/api/reports/send-email', async (req, res) => {
+    try {
+        const { email, subject, summaryText } = req.body;
+        if (!email || !summaryText) {
+            return res.status(400).json({ error: 'Falta el correo o el resumen del cuadre.' });
+        }
+
+        const mailUser = process.env.SMTP_USER || process.env.GMAIL_USER;
+        const mailPass = process.env.SMTP_PASS || process.env.GMAIL_PASS;
+
+        if (!mailUser || !mailPass) {
+            return res.status(501).json({
+                error: 'Configura SMTP_USER y SMTP_PASS en tu archivo .env para envío directo desde el servidor. Mientras tanto puedes descargar el PDF o enviarlo por WhatsApp.'
+            });
+        }
+
+        const nodemailer = require('nodemailer');
+        const transporter = nodemailer.createTransport({
+            service: 'gmail',
+            auth: { user: mailUser, pass: mailPass }
+        });
+
+        await transporter.sendMail({
+            from: `"Esther Lashes POS" <${mailUser}>`,
+            to: email,
+            subject: subject || 'Cuadre Quincenal - Esther Lashes',
+            text: summaryText
+        });
+
+        res.json({ message: 'Correo enviado correctamente.' });
+    } catch (err) {
+        res.status(500).json({ error: 'No se pudo enviar el correo: ' + err.message });
     }
 });
 

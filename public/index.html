@@ -218,6 +218,22 @@
             transform: translateY(-1px);
         }
 
+        .btn-secondary {
+            background: #2a2a2a;
+            color: var(--gold-light);
+            border: 1px solid var(--gold);
+            padding: 11px 14px;
+            border-radius: 10px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-secondary:hover {
+            background: rgba(212, 175, 55, 0.15);
+        }
+
         .card-list {
             margin-top: 1.5rem;
             display: flex;
@@ -371,8 +387,8 @@
                     <h2>Gestión de Servicios e Insumos</h2>
                     <form id="serviceForm">
                         <div class="form-group">
-                            <label>Nombre del Procedimiento</label>
-                            <input type="text" id="nombreServicio" required placeholder="Ej: Volumen Ruso">
+                            <label>Nombre del Procedimiento o Producto</label>
+                            <input type="text" id="nombreServicio" required placeholder="Ej: Volumen Ruso / Manicura / Cerveza">
                         </div>
                         <div class="form-group">
                             <label>Categoría</label>
@@ -382,6 +398,8 @@
                                 <option value="Micropigmentacion">Micropigmentación</option>
                                 <option value="Labios">Neutralización / Labios</option>
                                 <option value="Cera">Depilación en Cera</option>
+                                <option value="Unas">Uñas, Manicura y Pedicura</option>
+                                <option value="Bebidas">Bebidas y Cervezas</option>
                             </select>
                         </div>
                         <div class="form-group">
@@ -463,7 +481,7 @@
                 <div class="card-panel">
                     <h2>Historial y Rendimiento Quincenal</h2>
                     <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 15px;">
-                        Ventas agrupadas por quincenas (1 al 15 y 16 al fin de mes).
+                        Ventas agrupadas por quincenas (1 al 15 y 16 al fin de mes) para comparar periodos y meses.
                     </p>
                     <button id="btnLimpiarHistorial" onclick="limpiarHistorialCompleto()" class="btn-primary" style="background: #a93226; color: white; display: none;">🗑️ Limpiar Todo el Historial</button>
                 </div>
@@ -540,9 +558,51 @@
                     </form>
                 </div>
 
+                <!-- BALANCE NETO QUINCENAL PERSISTENTE + CUADRE DE UÑAS + PDF / WHATSAPP / CORREO -->
                 <div class="card-panel" style="margin-top: 25px;">
-                    <h2>📊 Balance Neto Quincenal</h2>
+                    <h2>📊 Balance Neto Quincenal y Cuadre</h2>
+
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px;">
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label>Mes a Consultar</label>
+                            <select id="filtroMesBalance" onchange="cargarBalanceQuincenal()"></select>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label>Quincena</label>
+                            <select id="filtroQuincenaBalance" onchange="cargarBalanceQuincenal()">
+                                <option value="q1">1ra Quincena (Días 1 al 15)</option>
+                                <option value="q2">2da Quincena (Días 16 al fin de mes)</option>
+                            </select>
+                        </div>
+                    </div>
+
                     <div id="balanceQuincenalContainer" style="margin-top: 10px;"></div>
+
+                    <div id="cuadreUnasContainer" style="margin-top: 15px; background: rgba(212,175,55,0.06); padding: 15px; border-radius: 12px; border: 1px solid var(--gold);"></div>
+
+                    <div style="margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--border);">
+                        <p style="color: var(--gold); font-weight: 700; font-size: 0.85rem; text-transform: uppercase; margin-bottom: 10px;">
+                            📄 Exportar y Enviar Cuadre Quincenal
+                        </p>
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+                            <button type="button" onclick="descargarCuadrePDF()" class="btn-primary" style="padding: 11px; font-size: 0.82rem;">
+                                ⬇️ Descargar PDF
+                            </button>
+                            <button type="button" onclick="enviarCuadreWhatsApp()" class="btn-secondary">
+                                💬 Enviar por WhatsApp
+                            </button>
+                        </div>
+
+                        <div style="display: flex; gap: 8px; margin-top: 8px;">
+                            <input type="email" id="correoDestinoCuadre" placeholder="Tu correo (ej: harvin@correo.com)" style="flex: 2; padding: 10px 12px; font-size: 0.88rem;">
+                            <button type="button" onclick="enviarCuadreCorreo()" class="btn-secondary" style="flex: 1; white-space: nowrap;">
+                                ✉️ Enviar Correo
+                            </button>
+                        </div>
+                        <p id="estadoEnvioCuadre" style="font-size: 0.78rem; color: var(--text-muted); margin-top: 6px;"></p>
+                    </div>
+
+                    <div id="comparativaMensualContainer" style="margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border);"></div>
                 </div>
 
                 <div class="card-panel" style="margin-top: 25px;">
@@ -644,6 +704,26 @@
         let serviciosSeleccionadosEdicion = [];
         let facturaEnEdicion = null;
         let catalogoServiciosGlobal = [];
+        let ultimoResumenCuadre = null;
+
+        function esCategoriaUnas(cat) {
+            if (!cat) return false;
+            const c = cat.toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            return c.includes('unas') || c.includes('manicura') || c.includes('pedicura');
+        }
+
+        function obtenerCategoriaServicioPorId(serviceId, nombreServicio) {
+            const found = catalogoServiciosGlobal.find(s => s._id === serviceId);
+            if (found && found.categoria) return found.categoria;
+            if (nombreServicio) {
+                const byName = catalogoServiciosGlobal.find(s => s.nombre === nombreServicio);
+                if (byName && byName.categoria) return byName.categoria;
+                const n = nombreServicio.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                if (n.includes('una') || n.includes('manicura') || n.includes('pedicura')) return 'Unas';
+                if (n.includes('cerveza') || n.includes('bebida')) return 'Bebidas';
+            }
+            return '';
+        }
 
         function checkSession() {
             const token = localStorage.getItem('token');
@@ -792,7 +872,13 @@
             if(tabId === 'inventario') cargarInventario();
             if(tabId === 'historial') cargarHistorialQuincenal();
             if(tabId === 'facturacion') { cargarServicios(); }
-            if(tabId === 'cierre') { cargarCierreDiario(); cargarBalanceQuincenal(); cargarHistorialCierres(); }
+            if(tabId === 'cierre') {
+                cargarServicios().then(() => {
+                    cargarCierreDiario();
+                    poblarSelectorMesesYBalance();
+                    cargarHistorialCierres();
+                });
+            }
             if(tabId === 'usuarios') { cargarUsuariosList(); }
         }
 
@@ -809,9 +895,10 @@
             
             const serviceId = option.value;
             const nombreServicio = option.getAttribute('data-nombre');
+            const categoria = option.getAttribute('data-categoria') || '';
             const precioUnitario = parseFloat(option.getAttribute('data-precio'));
 
-            serviciosSeleccionadosVenta.push({ serviceId, nombreServicio, precioUnitario });
+            serviciosSeleccionadosVenta.push({ serviceId, nombreServicio, categoria, precioUnitario });
             actualizarListaServiciosFactura();
         }
 
@@ -915,8 +1002,8 @@
                             </div>
                         </div>
                     `;
-                    selectVenta.innerHTML += `<option value="${s._id}" data-precio="${s.precio}" data-nombre="${s.nombre}">${s.nombre} — $${s.precio}</option>`;
-                    if(editSelectVenta) editSelectVenta.innerHTML += `<option value="${s._id}" data-precio="${s.precio}" data-nombre="${s.nombre}">${s.nombre} — $${s.precio}</option>`;
+                    selectVenta.innerHTML += `<option value="${s._id}" data-precio="${s.precio}" data-nombre="${s.nombre}" data-categoria="${s.categoria || ''}">${s.nombre} — $${s.precio}</option>`;
+                    if(editSelectVenta) editSelectVenta.innerHTML += `<option value="${s._id}" data-precio="${s.precio}" data-nombre="${s.nombre}" data-categoria="${s.categoria || ''}">${s.nombre} — $${s.precio}</option>`;
                 });
             } catch (err) { console.error(err); }
         }
@@ -1063,11 +1150,20 @@
                     for (let mes in agrupado[anio]) {
                         for (let quincena in agrupado[anio][mes]) {
                             let totalQuincena = 0;
+                            let totalUnasQuincena = 0;
                             let htmlVentas = '';
                             
                             agrupado[anio][mes][quincena].forEach(v => {
                                 const totalVenta = v.services.reduce((acc, s) => acc + s.precioUnitario, 0);
                                 totalQuincena += totalVenta;
+
+                                v.services.forEach(s => {
+                                    const cat = s.categoria || obtenerCategoriaServicioPorId(s.serviceId, s.nombreServicio);
+                                    if (esCategoriaUnas(cat)) {
+                                        totalUnasQuincena += (parseFloat(s.precioUnitario) || 0);
+                                    }
+                                });
+
                                 const detalleServicios = v.services.map(s => s.nombreServicio).join(', ');
                                 const fechaFormateada = new Date(v.createdAt).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' }) + ' ' + new Date(v.createdAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 
@@ -1093,12 +1189,15 @@
 
                             contenedor.innerHTML += `
                                 <div class="card-panel" style="margin-bottom: 15px;">
-                                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 12px;">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 8px;">
                                         <h3 style="color: var(--gold-light); font-size: 1rem; text-transform: capitalize;">
                                             🗓️ ${mes} (${quincena})
                                         </h3>
                                         <span class="price-tag" style="font-size: 1.1rem;">Total: $${totalQuincena.toFixed(2)}</span>
                                     </div>
+                                    <p style="font-size: 0.82rem; color: var(--gold); margin-bottom: 12px;">
+                                        💅 Cuadre Uñas en este periodo: <b>$${totalUnasQuincena.toFixed(2)}</b>
+                                    </p>
                                     <div class="card-list" style="margin-top: 0;">
                                         ${htmlVentas}
                                     </div>
@@ -1134,9 +1233,10 @@
             
             const serviceId = option.value;
             const nombreServicio = option.getAttribute('data-nombre');
+            const categoria = option.getAttribute('data-categoria') || '';
             const precioUnitario = parseFloat(option.getAttribute('data-precio'));
 
-            serviciosSeleccionadosEdicion.push({ serviceId, nombreServicio, precioUnitario });
+            serviciosSeleccionadosEdicion.push({ serviceId, nombreServicio, categoria, precioUnitario });
             actualizarListaServiciosEdicion();
         }
 
@@ -1384,49 +1484,118 @@
             if (res.ok) {
                 alert('✨ Gasto registrado con éxito.');
                 document.getElementById('expenseForm').reset();
-                cargarBalanceQuincenal();
+                poblarSelectorMesesYBalance();
             } else {
                 alert('Error al registrar el gasto.');
             }
         }
 
-        async function cargarBalanceQuincenal() {
+        async function poblarSelectorMesesYBalance() {
             try {
-                const resVentas = await fetch(`${API_URL}/sales`);
+                const [resVentas, resGastos] = await Promise.all([
+                    fetch(`${API_URL}/sales`),
+                    fetch(`${API_URL}/expenses`)
+                ]);
                 const ventas = await resVentas.json();
-                const resGastos = await fetch(`${API_URL}/expenses`);
                 const gastos = await resGastos.json();
 
                 const ahora = new Date();
-                const anioActual = ahora.getFullYear();
-                const mesActual = ahora.getMonth();
-                const diaActual = ahora.getDate();
-                const esPrimeraQuincena = diaActual <= 15;
+                const mesesMap = new Map();
+
+                const addClave = (dateStr) => {
+                    const d = new Date(dateStr || Date.now());
+                    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                    const label = d.toLocaleString('es-ES', { month: 'long', year: 'numeric' });
+                    mesesMap.set(key, { key, label, year: d.getFullYear(), month: d.getMonth() });
+                };
+
+                addClave(ahora);
+                ventas.forEach(v => addClave(v.createdAt));
+                gastos.forEach(g => addClave(g.createdAt));
+
+                const selectMes = document.getElementById('filtroMesBalance');
+                const prevVal = selectMes.value;
+                const opciones = Array.from(mesesMap.values()).sort((a, b) => b.key.localeCompare(a.key));
+
+                selectMes.innerHTML = opciones.map(o =>
+                    `<option value="${o.key}" style="text-transform: capitalize;">${o.label}</option>`
+                ).join('');
+
+                const claveActual = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}`;
+                if (prevVal && mesesMap.has(prevVal)) {
+                    selectMes.value = prevVal;
+                } else {
+                    selectMes.value = claveActual;
+                    document.getElementById('filtroQuincenaBalance').value = ahora.getDate() <= 15 ? 'q1' : 'q2';
+                }
+
+                await cargarBalanceQuincenal();
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function cargarBalanceQuincenal() {
+            try {
+                const [resVentas, resGastos] = await Promise.all([
+                    fetch(`${API_URL}/sales`),
+                    fetch(`${API_URL}/expenses`)
+                ]);
+                const ventas = await resVentas.json();
+                const gastos = await resGastos.json();
+
+                const selectMes = document.getElementById('filtroMesBalance');
+                const filtroQuincena = document.getElementById('filtroQuincenaBalance').value || 'q1';
+                const ahora = new Date();
+
+                let mesKey = selectMes.value || `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}`;
+                const [anioStr, mesNumStr] = mesKey.split('-');
+                const anioSel = parseInt(anioStr, 10);
+                const mesIdxSel = parseInt(mesNumStr, 10) - 1;
+                const esPrimeraQuincena = filtroQuincena === 'q1';
 
                 let totalIngresosQuincena = 0;
+                let totalUnas = 0;
+                let cantidadServiciosUnas = 0;
+                let detalleServiciosUnas = [];
+
                 ventas.forEach(v => {
                     const f = new Date(v.createdAt);
-                    if (f.getFullYear() === anioActual && f.getMonth() === mesActual) {
+                    if (f.getFullYear() === anioSel && f.getMonth() === mesIdxSel) {
                         const d = f.getDate();
                         if ((esPrimeraQuincena && d <= 15) || (!esPrimeraQuincena && d > 15)) {
-                            totalIngresosQuincena += v.services.reduce((acc, s) => acc + s.precioUnitario, 0);
+                            totalIngresosQuincena += v.services.reduce((acc, s) => acc + (parseFloat(s.precioUnitario) || 0), 0);
+
+                            v.services.forEach(s => {
+                                const cat = s.categoria || obtenerCategoriaServicioPorId(s.serviceId, s.nombreServicio);
+                                if (esCategoriaUnas(cat)) {
+                                    const montoSrv = parseFloat(s.precioUnitario) || 0;
+                                    totalUnas += montoSrv;
+                                    cantidadServiciosUnas += 1;
+                                    detalleServiciosUnas.push(`${s.nombreServicio} (${v.clientName}) — $${montoSrv.toFixed(2)}`);
+                                }
+                            });
                         }
                     }
                 });
 
                 let totalGastosQuincena = 0;
                 let listaGastosHtml = '';
+                let listaGastosTexto = [];
+
                 gastos.forEach(g => {
                     const f = new Date(g.createdAt || Date.now());
-                    if (f.getFullYear() === anioActual && f.getMonth() === mesActual) {
+                    if (f.getFullYear() === anioSel && f.getMonth() === mesIdxSel) {
                         const d = f.getDate();
                         if ((esPrimeraQuincena && d <= 15) || (!esPrimeraQuincena && d > 15)) {
-                            totalGastosQuincena += g.monto;
+                            const montoG = parseFloat(g.monto) || 0;
+                            totalGastosQuincena += montoG;
+                            listaGastosTexto.push(`${g.descripcion}: -$${montoG.toFixed(2)}`);
                             listaGastosHtml += `
                                 <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-color); padding: 8px 12px; border-radius: 8px; margin-bottom: 6px; font-size: 0.85rem;">
                                     <span>💸 ${g.descripcion}</span>
                                     <div style="display: flex; align-items: center; gap: 10px;">
-                                        <b style="color: #ff6b6b;">-$${g.monto.toFixed(2)}</b>
+                                        <b style="color: #ff6b6b;">-$${montoG.toFixed(2)}</b>
                                         <button onclick="eliminarGasto('${g._id}')" style="background: none; border: none; color: #ff6b6b; cursor: pointer; font-weight: bold;">❌</button>
                                     </div>
                                 </div>
@@ -1436,17 +1605,18 @@
                 });
 
                 const gananciaNeta = totalIngresosQuincena - totalGastosQuincena;
+                const nombreMes = new Date(anioSel, mesIdxSel, 1).toLocaleString('es-ES', { month: 'long', year: 'numeric' });
                 const nombreQuincena = esPrimeraQuincena ? '1ra Quincena (Días 1 al 15)' : '2da Quincena (Días 16 al fin de mes)';
 
                 const contenedor = document.getElementById('balanceQuincenalContainer');
                 contenedor.innerHTML = `
-                    <p style="color: var(--gold); font-weight: 600; margin-bottom: 10px; text-transform: uppercase; font-size: 0.85rem;">Periodo: ${nombreQuincena}</p>
+                    <p style="color: var(--gold); font-weight: 600; margin-bottom: 10px; text-transform: capitalize; font-size: 0.85rem;">Periodo: ${nombreMes} — ${nombreQuincena}</p>
                     <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 0.95rem;">
-                        <span>Ingresos Totales:</span>
+                        <span>Ingresos Totales del Periodo:</span>
                         <b style="color: var(--gold);">+$${totalIngresosQuincena.toFixed(2)}</b>
                     </div>
                     <div style="display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 0.95rem;">
-                        <span>Gastos Registrados:</span>
+                        <span>Gastos Registrados en el Periodo:</span>
                         <b style="color: #ff6b6b;">-$${totalGastosQuincena.toFixed(2)}</b>
                     </div>
                     <div style="background: var(--bg-color); padding: 12px; border-radius: 10px; border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
@@ -1458,14 +1628,222 @@
                         ${listaGastosHtml || '<p style="color: var(--text-muted); font-size: 0.8rem; text-align: center;">No hay gastos registrados en esta quincena.</p>'}
                     </div>
                 `;
+
+                const cuadreUnasDiv = document.getElementById('cuadreUnasContainer');
+                cuadreUnasDiv.innerHTML = `
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <strong style="color: var(--gold-light); font-size: 0.95rem;">💅 Cuadre Aparte — Uñas, Manicura y Pedicura</strong>
+                        <span class="price-tag">$${totalUnas.toFixed(2)}</span>
+                    </div>
+                    <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 6px;">
+                        Servicios realizados en esta categoría: <b style="color: var(--text-main);">${cantidadServiciosUnas}</b>
+                    </p>
+                    <div style="font-size: 0.8rem; color: var(--text-muted); max-height: 100px; overflow-y: auto;">
+                        ${detalleServiciosUnas.length ? detalleServiciosUnas.map(d => `<div>• ${d}</div>`).join('') : 'Sin servicios de uñas registrados en este corte.'}
+                    </div>
+                `;
+
+                renderizarComparativaMensual(ventas, gastos);
+
+                ultimoResumenCuadre = {
+                    periodo: `${nombreMes} (${nombreQuincena})`,
+                    ingresos: totalIngresosQuincena,
+                    gastos: totalGastosQuincena,
+                    gananciaNeta,
+                    totalUnas,
+                    cantidadServiciosUnas,
+                    gastosDetalle: listaGastosTexto,
+                    unasDetalle: detalleServiciosUnas
+                };
             } catch (err) { console.error(err); }
+        }
+
+        function renderizarComparativaMensual(ventas, gastos) {
+            const compDiv = document.getElementById('comparativaMensualContainer');
+            if (!compDiv) return;
+
+            const resumenMeses = {};
+            const asegurarMes = (fechaStr) => {
+                const f = new Date(fechaStr || Date.now());
+                const key = `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}`;
+                if (!resumenMeses[key]) {
+                    resumenMeses[key] = {
+                        key,
+                        label: f.toLocaleString('es-ES', { month: 'long', year: 'numeric' }),
+                        ingresos: 0,
+                        gastos: 0
+                    };
+                }
+                return key;
+            };
+
+            ventas.forEach(v => {
+                const key = asegurarMes(v.createdAt);
+                resumenMeses[key].ingresos += v.services.reduce((acc, s) => acc + (parseFloat(s.precioUnitario) || 0), 0);
+            });
+
+            gastos.forEach(g => {
+                const key = asegurarMes(g.createdAt);
+                resumenMeses[key].gastos += (parseFloat(g.monto) || 0);
+            });
+
+            const lista = Object.values(resumenMeses).sort((a, b) => b.key.localeCompare(a.key));
+            compDiv.innerHTML = `
+                <p style="color: var(--gold); font-weight: 700; font-size: 0.82rem; text-transform: uppercase; margin-bottom: 8px;">
+                    📈 Comparativa por Mes (Para ver meses buenos y flojos)
+                </p>
+                <div style="display: flex; flex-direction: column; gap: 6px;">
+                    ${lista.map(m => {
+                        const neto = m.ingresos - m.gastos;
+                        return `
+                            <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-color); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); font-size: 0.82rem; text-transform: capitalize;">
+                                <span><b>${m.label}</b> (Ing: $${m.ingresos.toFixed(2)} | Gast: $${m.gastos.toFixed(2)})</span>
+                                <b style="color: ${neto >= 0 ? 'var(--gold)' : '#ff6b6b'};">Neto: $${neto.toFixed(2)}</b>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+        }
+
+        function construirTextoCuadre(r) {
+            const lineas = [
+                'ESTHER LASHES - CUADRE QUINCENAL',
+                `Periodo: ${r.periodo}`,
+                '----------------------------------------',
+                `Ingresos Totales: $${r.ingresos.toFixed(2)}`,
+                `Gastos del Periodo: -$${r.gastos.toFixed(2)}`,
+                `Ganancia Neta Limpia: $${r.gananciaNeta.toFixed(2)}`,
+                '----------------------------------------',
+                `CUADRE APARTE UNAS / MANICURA / PEDICURA: $${r.totalUnas.toFixed(2)} (${r.cantidadServiciosUnas} servicios)`,
+                ...(r.unasDetalle.length ? r.unasDetalle.map(u => `  - ${u}`) : ['  Sin servicios de unas']),
+                '----------------------------------------',
+                'Gastos registrados:',
+                ...(r.gastosDetalle.length ? r.gastosDetalle.map(g => `  - ${g}`) : ['  Sin gastos registrados'])
+            ];
+            return lineas.join('\n');
+        }
+
+        function escaparPdfTexto(str) {
+            return str
+                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                .replace(/\\/g, '\\\\')
+                .replace(/\(/g, '\\(')
+                .replace(/\)/g, '\\)')
+                .replace(/[^\x20-\x7E]/g, ' ');
+        }
+
+        function generarBlobPDF(texto) {
+            const lineas = texto.split('\n');
+            let streamOps = ['BT', '/F1 11 Tf', '45 750 Td', '15 TL'];
+            lineas.forEach((linea, idx) => {
+                const segura = escaparPdfTexto(linea);
+                if (idx === 0) {
+                    streamOps.push(`/F1 14 Tf (${segura}) Tj /F1 10 Tf`);
+                } else {
+                    streamOps.push(`T* (${segura}) Tj`);
+                }
+            });
+            streamOps.push('ET');
+            const contentStream = streamOps.join('\n');
+
+            const obj1 = '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n';
+            const obj2 = '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n';
+            const obj3 = '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n';
+            const obj4 = `4 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}\nendstream\nendobj\n`;
+            const obj5 = '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n';
+
+            const header = '%PDF-1.4\n';
+            const parts = [header, obj1, obj2, obj3, obj4, obj5];
+            let offset = 0;
+            const offsets = [];
+            parts.forEach((p, i) => {
+                if (i > 0) offsets.push(offset);
+                offset += p.length;
+            });
+
+            let xref = `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`;
+            offsets.forEach(off => {
+                xref += `${String(off).padStart(10, '0')} 00000 n \n`;
+            });
+            const trailer = `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF`;
+
+            return new Blob([parts.join('') + xref + trailer], { type: 'application/pdf' });
+        }
+
+        async function descargarCuadrePDF() {
+            if (!ultimoResumenCuadre) await cargarBalanceQuincenal();
+            if (!ultimoResumenCuadre) return;
+
+            const texto = construirTextoCuadre(ultimoResumenCuadre);
+            const blob = generarBlobPDF(texto);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const slug = ultimoResumenCuadre.periodo.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+            a.href = url;
+            a.download = `cuadre_esther_lashes_${slug}.pdf`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        }
+
+        async function enviarCuadreWhatsApp() {
+            if (!ultimoResumenCuadre) await cargarBalanceQuincenal();
+            if (!ultimoResumenCuadre) return;
+
+            const texto = construirTextoCuadre(ultimoResumenCuadre);
+            const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+            window.open(url, '_blank');
+        }
+
+        async function enviarCuadreCorreo() {
+            if (!ultimoResumenCuadre) await cargarBalanceQuincenal();
+            if (!ultimoResumenCuadre) return;
+
+            const email = document.getElementById('correoDestinoCuadre').value.trim();
+            const estadoEl = document.getElementById('estadoEnvioCuadre');
+            const texto = construirTextoCuadre(ultimoResumenCuadre);
+
+            if (!email) {
+                estadoEl.style.color = '#ff6b6b';
+                estadoEl.innerText = '⚠️ Escribe primero el correo donde quieres recibir el cuadre.';
+                return;
+            }
+
+            estadoEl.style.color = 'var(--gold)';
+            estadoEl.innerText = 'Enviando cuadre por correo...';
+
+            try {
+                const res = await fetch(`${API_URL}/reports/send-email`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        email,
+                        subject: `Cuadre Quincenal - ${ultimoResumenCuadre.periodo} (Esther Lashes)`,
+                        summaryText: texto
+                    })
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    estadoEl.style.color = '#4ade80';
+                    estadoEl.innerText = `✅ ${data.message}`;
+                } else {
+                    const mailtoUrl = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Cuadre Quincenal - Esther Lashes')}&body=${encodeURIComponent(texto)}`;
+                    estadoEl.style.color = 'var(--gold-light)';
+                    estadoEl.innerHTML = `⚠️ ${data.error} <a href="${mailtoUrl}" style="color: var(--gold); text-decoration: underline;">Abrir en tu app de correo</a>`;
+                }
+            } catch (err) {
+                estadoEl.style.color = '#ff6b6b';
+                estadoEl.innerText = 'Error al intentar enviar el correo.';
+            }
         }
 
         async function eliminarGasto(id) {
             if (confirm('¿Deseas eliminar este gasto?')) {
                 const res = await fetch(`${API_URL}/expenses/${id}`, { method: 'DELETE' });
                 if (res.ok) {
-                    cargarBalanceQuincenal();
+                    poblarSelectorMesesYBalance();
                 } else {
                     alert('Error al eliminar el gasto.');
                 }
