@@ -329,8 +329,8 @@
             <img src="logo.jpeg" alt="Esther Lashes Logo">
         </div>
         <h1>Esther Lashes</h1>
-        <p>Lashista & Estudio Profesional</p>
-        
+        <p>Lashista &amp; Estudio Profesional</p>
+
         <div id="userBar" class="user-bar" style="display: none;">
             <span id="userNameTag" style="color: var(--gold); font-weight: bold;"></span>
             <button onclick="logout()" class="btn-logout">Salir 🚪</button>
@@ -357,7 +357,7 @@
 
     <!-- PANEL PRINCIPAL -->
     <div id="mainApp" style="display: none;">
-        
+
         <div class="nav-tabs">
             <button class="tab-btn active" onclick="switchTab('servicios')">
                 <span>💎</span> Servicios
@@ -380,7 +380,7 @@
         </div>
 
         <div class="container">
-            
+
             <!-- SECCIÓN SERVICIOS -->
             <div id="servicios" class="tab-content active">
                 <div class="card-panel">
@@ -406,7 +406,7 @@
                             <label>Precio ($)</label>
                             <input type="number" id="precioServicio" required placeholder="0.00">
                         </div>
-                        
+
                         <div class="form-group" style="background: rgba(212,175,55,0.05); padding: 12px; border-radius: 10px; border: 1px dashed var(--gold);">
                             <label style="color: var(--gold);">Insumo que gasta este servicio</label>
                             <select id="selectInsumoServicio" style="margin-bottom: 8px;">
@@ -432,7 +432,7 @@
                             <label>Nombre de la Clienta</label>
                             <input type="text" id="clientName" required placeholder="Nombre completo">
                         </div>
-                        
+
                         <div class="form-group" style="background: rgba(212,175,55,0.05); padding: 12px; border-radius: 10px; border: 1px dashed var(--gold);">
                             <label style="color: var(--gold);">Agregar Servicios a la Factura</label>
                             <div style="display: flex; gap: 8px;">
@@ -464,7 +464,7 @@
                         <div id="seccionEfectivo" class="form-group" style="background: rgba(212,175,55,0.05); padding: 12px; border-radius: 10px; border: 1px dashed var(--gold);">
                             <label style="color: var(--gold);">Efectivo Recibido ($)</label>
                             <input type="number" id="efectivoRecibido" placeholder="Ej: 2000" oninput="calcularCambio()">
-                            
+
                             <div style="margin-top: 10px; font-size: 1rem;">
                                 <span>Cambio a Devolver: </span>
                                 <strong id="cambioDevolver" style="color: var(--gold); font-size: 1.2rem;">$0.00</strong>
@@ -520,7 +520,7 @@
             <div id="cierre" class="tab-content">
                 <div class="card-panel">
                     <h2>Caja Actual (Turno en curso)</h2>
-                    
+
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px;">
                         <div style="background: var(--bg-color); padding: 15px; border-radius: 10px; border: 1px solid var(--border);">
                             <span style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Total Acumulado</span>
@@ -688,7 +688,7 @@
                     <label>Nombre de la Clienta</label>
                     <input type="text" id="editClientName" required>
                 </div>
-                
+
                 <div class="form-group" style="background: rgba(212,175,55,0.05); padding: 12px; border-radius: 10px; border: 1px dashed var(--gold);">
                     <label style="color: var(--gold);">Modificar Servicios de la Factura</label>
                     <div style="display: flex; gap: 8px; margin-bottom: 8px;">
@@ -713,6 +713,7 @@
 
                 <button type="submit" class="btn-primary" style="margin-top: 10px;">Guardar Cambios</button>
                 <button type="button" onclick="reImprimirFacturaActual()" style="background: #2a2a2a; color: var(--gold); border: 1px solid var(--gold); padding: 10px; width: 100%; border-radius: 10px; font-weight: bold; cursor: pointer; margin-top: 8px;">🖨️ Re-imprimir Ticket</button>
+                <button type="button" onclick="eliminarFacturaActual()" style="background: #a93226; color: #fff; border: none; padding: 10px; width: 100%; border-radius: 10px; font-weight: bold; cursor: pointer; margin-top: 8px;">🗑️ Eliminar Factura</button>
                 <button type="button" onclick="cerrarModalEditar()" style="background: #333; color: white; border: none; padding: 10px; width: 100%; border-radius: 10px; font-weight: bold; cursor: pointer; margin-top: 8px;">Cancelar</button>
             </form>
         </div>
@@ -883,18 +884,18 @@
         function switchTab(tabId) {
             document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
             document.querySelectorAll('.nav-tabs button').forEach(el => el.classList.remove('active'));
-            
+
             const targetContent = document.getElementById(tabId);
             if (targetContent) targetContent.classList.add('active');
-            
+
             const clickedButton = event ? event.currentTarget : document.querySelector(`button[onclick*="${tabId}"]`);
             if (clickedButton) clickedButton.classList.add('active');
 
-            if(tabId === 'servicios') { cargarServicios(); cargarOpcionesInsumos(); }
-            if(tabId === 'inventario') cargarInventario();
-            if(tabId === 'historial') cargarHistorialQuincenal();
-            if(tabId === 'facturacion') { cargarServicios(); }
-            if(tabId === 'cierre') {
+            if (tabId === 'servicios') { cargarServicios(); cargarOpcionesInsumos(); }
+            if (tabId === 'inventario') cargarInventario();
+            if (tabId === 'historial') cargarHistorialQuincenal();
+            if (tabId === 'facturacion') { cargarServicios(); }
+            if (tabId === 'cierre') {
                 cargarServicios().then(() => {
                     cargarCierreDiario();
                     poblarSelectorMesesYBalance();
@@ -902,7 +903,7 @@
                     cargarHistorialCierres();
                 });
             }
-            if(tabId === 'usuarios') { cargarUsuariosList(); }
+            if (tabId === 'usuarios') { cargarUsuariosList(); }
         }
 
         function toggleEfectivoFields() {
@@ -915,7 +916,7 @@
             const select = document.getElementById('selectServicioVenta');
             if (!select.options.length) return;
             const option = select.options[select.selectedIndex];
-            
+
             const serviceId = option.value;
             const nombreServicio = option.getAttribute('data-nombre');
             const categoria = option.getAttribute('data-categoria') || '';
@@ -988,7 +989,7 @@
                 items.forEach(i => {
                     selectInsumo.innerHTML += `<option value="${i._id}">${i.nombreItem} (Stock actual: ${i.cantidadStock} ${i.unidadMedida})</option>`;
                 });
-            } catch(err) { console.error(err); }
+            } catch (err) { console.error(err); }
         }
 
         async function cargarServicios() {
@@ -1000,10 +1001,10 @@
                 const contenedor = document.getElementById('listaServicios');
                 const selectVenta = document.getElementById('selectServicioVenta');
                 const editSelectVenta = document.getElementById('editSelectServicioVenta');
-                
+
                 contenedor.innerHTML = '';
                 selectVenta.innerHTML = '';
-                if(editSelectVenta) editSelectVenta.innerHTML = '';
+                if (editSelectVenta) editSelectVenta.innerHTML = '';
 
                 servicios.forEach(s => {
                     let botonEliminarServicio = '';
@@ -1026,7 +1027,7 @@
                         </div>
                     `;
                     selectVenta.innerHTML += `<option value="${s._id}" data-precio="${s.precio}" data-nombre="${s.nombre}" data-categoria="${s.categoria || ''}">${s.nombre} — $${s.precio}</option>`;
-                    if(editSelectVenta) editSelectVenta.innerHTML += `<option value="${s._id}" data-precio="${s.precio}" data-nombre="${s.nombre}" data-categoria="${s.categoria || ''}">${s.nombre} — $${s.precio}</option>`;
+                    if (editSelectVenta) editSelectVenta.innerHTML += `<option value="${s._id}" data-precio="${s.precio}" data-nombre="${s.nombre}" data-categoria="${s.categoria || ''}">${s.nombre} — $${s.precio}</option>`;
                 });
             } catch (err) { console.error(err); }
         }
@@ -1065,7 +1066,7 @@
                 return;
             }
 
-            if(confirm('¿Eliminar este servicio del catálogo?')) {
+            if (confirm('¿Eliminar este servicio del catálogo?')) {
                 await fetch(`${API_URL}/services/${id}`, { method: 'DELETE' });
                 cargarServicios();
             }
@@ -1077,11 +1078,11 @@
                 alert('⚠️ Debes agregar al menos un servicio a la factura.');
                 return;
             }
-            
+
             const cliente = document.getElementById('clientName').value;
             const metodoPago = document.getElementById('metodoPago').value;
             const totalVenta = serviciosSeleccionadosVenta.reduce((acc, s) => acc + s.precioUnitario, 0);
-            
+
             let efectivoRecibido = 0, cambioDevuelto = 0;
             if (metodoPago === 'Efectivo') {
                 efectivoRecibido = parseFloat(document.getElementById('efectivoRecibido').value) || 0;
@@ -1091,7 +1092,7 @@
                 }
                 cambioDevuelto = efectivoRecibido - totalVenta;
             }
-            
+
             const saleData = {
                 clientName: cliente,
                 services: serviciosSeleccionadosVenta,
@@ -1104,23 +1105,23 @@
                 body: JSON.stringify(saleData)
             });
 
-            if(res.ok) {
+            if (res.ok) {
                 const ahora = new Date();
                 const fechaStr = ahora.toLocaleDateString() + ' ' + ahora.toLocaleTimeString();
 
-                let textoServiciosTicket = "";
+                let textoServiciosTicket = '';
                 serviciosSeleccionadosVenta.forEach(s => {
                     textoServiciosTicket += `- ${s.nombreServicio}: $${s.precioUnitario.toFixed(2)}\n`;
                 });
 
-                let textoEfectivoTicket = "";
+                let textoEfectivoTicket = '';
                 if (metodoPago === 'Efectivo') {
                     textoEfectivoTicket = `Efectivo Recibido: $${efectivoRecibido.toFixed(2)}\nCambio Devuelto: $${cambioDevuelto.toFixed(2)}\n`;
                 }
 
                 const textoPlano = `      ESTHER LASHES      \nEstudio Profesional\n--------------------------------\nFecha: ${fechaStr}\nClienta: ${cliente}\nPago: ${metodoPago}\n--------------------------------\nServicios:\n${textoServiciosTicket}--------------------------------\nTOTAL: $${totalVenta.toFixed(2)}\n--------------------------------\n${textoEfectivoTicket}   ¡Gracias por su visita!   `;
                 document.getElementById('textoTicketCelular').innerText = textoPlano;
-                
+
                 alert('✨ ¡Factura generada e inventario descontado con éxito!');
                 document.getElementById('modalTicket').style.display = 'flex';
                 document.getElementById('saleForm').reset();
@@ -1175,7 +1176,7 @@
                             let totalQuincena = 0;
                             let totalUnasQuincena = 0;
                             let htmlVentas = '';
-                            
+
                             agrupado[anio][mes][quincena].forEach(v => {
                                 const totalVenta = v.services.reduce((acc, s) => acc + s.precioUnitario, 0);
                                 totalQuincena += totalVenta;
@@ -1242,7 +1243,7 @@
             document.getElementById('editSaleId').value = venta._id;
             document.getElementById('editClientName').value = venta.clientName;
             document.getElementById('editMetodoPago').value = venta.metodoPago;
-            
+
             serviciosSeleccionadosEdicion = JSON.parse(JSON.stringify(venta.services || []));
             actualizarListaServiciosEdicion();
 
@@ -1253,7 +1254,7 @@
             const select = document.getElementById('editSelectServicioVenta');
             if (!select.options.length) return;
             const option = select.options[select.selectedIndex];
-            
+
             const serviceId = option.value;
             const nombreServicio = option.getAttribute('data-nombre');
             const categoria = option.getAttribute('data-categoria') || '';
@@ -1321,8 +1322,50 @@
                 alert('✨ Factura y servicios actualizados con éxito');
                 cerrarModalEditar();
                 cargarHistorialQuincenal();
+                cargarCierreDiario();
+                poblarSelectorMesesYBalance();
             } else {
                 alert('Error al actualizar la factura');
+            }
+        }
+
+        async function eliminarFacturaActual() {
+            const userSession = JSON.parse(localStorage.getItem('user') || '{}');
+            if (userSession.role !== 'admin') {
+                alert('⚠️ Solo los administradores pueden eliminar facturas.');
+                return;
+            }
+
+            const id = document.getElementById('editSaleId').value;
+            const clienta = document.getElementById('editClientName').value || 'esta factura';
+            if (!id) {
+                alert('⚠️ No se encontró el ID de la factura.');
+                return;
+            }
+
+            if (!confirm(`⚠️ ¿Seguro que deseas ELIMINAR la factura de ${clienta}? Esto la quitará del historial, del balance y restaurará el inventario si aplica.`)) {
+                return;
+            }
+
+            try {
+                const res = await fetch(`${API_URL}/sales/${id}`, { method: 'DELETE' });
+                const data = await res.json();
+
+                if (!res.ok) {
+                    alert(`⚠️ ${data.error || 'No se pudo eliminar la factura.'}`);
+                    return;
+                }
+
+                cerrarModalEditar();
+                await cargarHistorialQuincenal();
+                await cargarCierreDiario();
+                await poblarSelectorMesesYBalance();
+                await cargarInventario();
+                await cargarOpcionesInsumos();
+                alert('🗑️ Factura eliminada e inventario restaurado.');
+            } catch (err) {
+                console.error(err);
+                alert('Error de conexión al eliminar la factura.');
             }
         }
 
@@ -1334,7 +1377,7 @@
             const cliente = document.getElementById('editClientName').value;
             const metodo = document.getElementById('editMetodoPago').value;
 
-            let textoServiciosTicket = "";
+            let textoServiciosTicket = '';
             let totalVenta = 0;
             serviciosSeleccionadosEdicion.forEach(s => {
                 totalVenta += s.precioUnitario;
@@ -1342,7 +1385,7 @@
             });
 
             const textoPlano = `      ESTHER LASHES      \nEstudio Profesional\n--------------------------------\nFecha: ${fechaStr}\nClienta: ${cliente}\nPago: ${metodo}\n--------------------------------\nServicios:\n${textoServiciosTicket}--------------------------------\nTOTAL: $${totalVenta.toFixed(2)}\n--------------------------------\n   ¡Gracias por su visita!   `;
-            
+
             document.getElementById('textoTicketCelular').innerText = textoPlano;
             cerrarModalEditar();
             document.getElementById('modalTicket').style.display = 'flex';
@@ -1373,8 +1416,8 @@
                 const userSession = JSON.parse(localStorage.getItem('user') || '{}');
                 const contenedor = document.getElementById('listaInventario');
                 contenedor.innerHTML = '';
-                
-                if(items.length === 0) {
+
+                if (items.length === 0) {
                     contenedor.innerHTML = `<p style="color: var(--text-muted); text-align: center;">No hay insumos registrados.</p>`;
                     return;
                 }
