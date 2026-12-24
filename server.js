@@ -81,7 +81,6 @@ const ExpenseSchema = new mongoose.Schema({
 });
 const Expense = mongoose.model('Expense', ExpenseSchema);
 
-// DESTINATARIOS FIJOS PARA ENVÍO AUTOMÁTICO (DÍAS 15 Y 30)
 const ReportRecipientSchema = new mongoose.Schema({
     tipo: { type: String, enum: ['email', 'whatsapp'], required: true },
     valor: { type: String, required: true },
@@ -89,7 +88,6 @@ const ReportRecipientSchema = new mongoose.Schema({
     createdAt: { type: Date, default: Date.now }
 });
 const ReportRecipient = mongoose.model('ReportRecipient', ReportRecipientSchema);
-
 
 // ==========================================
 // CREAR ADMIN AUTOMÁTICO SI NO EXISTE
@@ -112,7 +110,6 @@ async function crearAdminInicial() {
     }
 }
 
-
 // ==========================================
 // 2. RUTAS DE AUTENTICACIÓN Y USUARIOS
 // ==========================================
@@ -120,7 +117,6 @@ async function crearAdminInicial() {
 app.post('/api/auth/login', async (req, res) => {
     try {
         let { username, password } = req.body;
-        
         if (!username || !password) {
             return res.status(400).json({ error: 'Faltan datos de usuario o contraseña.' });
         }
@@ -128,10 +124,9 @@ app.post('/api/auth/login', async (req, res) => {
         const usernameTrimmed = username.trim();
         const passwordTrimmed = password.trim();
 
-        const user = await User.findOne({ 
-            username: { $regex: new RegExp(`^${usernameTrimmed}$`, 'i') } 
+        const user = await User.findOne({
+            username: { $regex: new RegExp(`^${usernameTrimmed}$`, 'i') }
         });
-
         if (!user) {
             return res.status(400).json({ error: 'Usuario o contraseña incorrectos.' });
         }
@@ -156,7 +151,6 @@ app.post('/api/auth/login', async (req, res) => {
 app.post('/api/users', async (req, res) => {
     try {
         let { username, password, role } = req.body;
-        
         if (!username || !password) {
             return res.status(400).json({ error: 'Faltan datos obligatorios.' });
         }
@@ -196,7 +190,6 @@ app.delete('/api/users/:id', async (req, res) => {
         res.status(500).json({ error: 'Error al eliminar el usuario' });
     }
 });
-
 
 // ==========================================
 // 3. RUTAS DE LA API
@@ -310,13 +303,52 @@ app.post('/api/sales', async (req, res) => {
 
 app.put('/api/sales/:id', async (req, res) => {
     try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({ error: 'ID de factura inválido' });
+        }
         const { clientName, services, metodoPago } = req.body;
         const updatedSale = await Sale.findByIdAndUpdate(
-            req.params.id, 
-            { clientName, services, metodoPago }, 
+            req.params.id,
+            { clientName, services, metodoPago },
             { new: true }
         );
+        if (!updatedSale) {
+            return res.status(404).json({ error: 'Factura no encontrada' });
+        }
         res.json(updatedSale);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ELIMINAR UNA FACTURA INDIVIDUAL + RESTAURAR INVENTARIO
+app.delete('/api/sales/:id', async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({ error: 'ID de factura inválido' });
+        }
+
+        const sale = await Sale.findById(req.params.id);
+        if (!sale) {
+            return res.status(404).json({ error: 'Factura no encontrada' });
+        }
+
+        if (sale.services && sale.services.length > 0) {
+            for (const item of sale.services) {
+                if (!item.serviceId) continue;
+                const serviceData = await Service.findById(item.serviceId);
+                if (serviceData && serviceData.insumosNecesarios) {
+                    for (const insumo of serviceData.insumosNecesarios) {
+                        await Inventory.findByIdAndUpdate(insumo.inventoryId, {
+                            $inc: { cantidadStock: insumo.cantidadConsumida }
+                        });
+                    }
+                }
+            }
+        }
+
+        await Sale.findByIdAndDelete(req.params.id);
+        res.json({ ok: true, message: 'Factura eliminada correctamente', id: req.params.id });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -392,7 +424,7 @@ app.delete('/api/expenses/:id', async (req, res) => {
 });
 
 // ==========================================
-// 5. DESTINATARIOS FIJOS Y ENVÍO DE REPORTE PDF
+// 5. DESTINATARIOS FIJOS Y ENVÍO DE REPORTE PDF + WHATSAPP
 // ==========================================
 
 app.get('/api/report-recipients', async (req, res) => {
@@ -535,76 +567,154 @@ function generarPdfBufferEnServidor(texto) {
     return Buffer.from(parts.join('') + xref + trailer, 'utf8');
 }
 
-async function verificarEnvioAutomaticoQuincena() {
-    try {
-        const ahora = new Date();
-        const dia = ahora.getDate();
-        if (dia !== 15 && dia !== 30) return;
+async function enviarWhatsAppCuadre({ telefono, mensaje }) {
+    const token = process.env.WHATSAPP_TOKEN;
+    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const templateName = (process.env.WHATSAPP_TEMPLATE_NAME || '').trim();
+    const templateLang = (process.env.WHATSAPP_TEMPLATE_LANG || 'es').trim();
 
-        const claveCorte = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-d${dia}`;
-        const correos = await ReportRecipient.find({ tipo: 'email', ultimoEnvioClave: { $ne: claveCorte } });
-        if (correos.length === 0) return;
+    if (!token || !phoneNumberId) {
+        return {
+            ok: false,
+            status: 501,
+            error: 'Configura WHATSAPP_TOKEN y WHATSAPP_PHONE_NUMBER_ID en tu archivo .env.'
+        };
+    }
 
-        const esPrimera = dia === 15;
-        const anio = ahora.getFullYear();
-        const mes = ahora.getMonth();
+    const numeroLimpio = String(telefono || '').replace(/[^\d]/g, '');
+    if (!numeroLimpio) {
+        return { ok: false, status: 400, error: 'Número de WhatsApp inválido.' };
+    }
 
-        const ventas = await Sale.find().sort({ createdAt: -1 });
-        const gastos = await Expense.find().sort({ createdAt: -1 });
+    const url = `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`;
 
-        let totalIngresos = 0;
-        const clientasLineas = [];
-
-        ventas.forEach(v => {
-            const f = new Date(v.createdAt);
-            if (f.getFullYear() === anio && f.getMonth() === mes) {
-                const d = f.getDate();
-                if ((esPrimera && d <= 15) || (!esPrimera && d > 15 && d <= 30)) {
-                    const montoVenta = v.services.reduce((acc, s) => acc + (Number(s.precioUnitario) || 0), 0);
-                    totalIngresos += montoVenta;
-                    const srvNombres = v.services.map(s => s.nombreServicio).join(', ');
-                    const fechaCorta = f.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' });
-                    clientasLineas.push(`  - [${fechaCorta}] ${v.clientName}: $${montoVenta.toFixed(2)} (${srvNombres})`);
-                }
+    const payload = templateName
+        ? {
+            messaging_product: 'whatsapp',
+            to: numeroLimpio,
+            type: 'template',
+            template: {
+                name: templateName,
+                language: { code: templateLang }
             }
-        });
-
-        let totalGastos = 0;
-        const gastosLineas = [];
-        gastos.forEach(g => {
-            const f = new Date(g.createdAt || Date.now());
-            if (f.getFullYear() === anio && f.getMonth() === mes) {
-                const d = f.getDate();
-                if ((esPrimera && d <= 15) || (!esPrimera && d > 15 && d <= 30)) {
-                    const montoG = Number(g.monto) || 0;
-                    totalGastos += montoG;
-                    gastosLineas.push(`  - ${g.descripcion}: -$${montoG.toFixed(2)}`);
-                }
+        }
+        : {
+            messaging_product: 'whatsapp',
+            to: numeroLimpio,
+            type: 'text',
+            text: {
+                preview_url: false,
+                body: mensaje.slice(0, 4096)
             }
-        });
+        };
 
-        const neto = totalIngresos - totalGastos;
-        const nombrePeriodo = `${ahora.toLocaleString('es-ES', { month: 'long', year: 'numeric' })} - ${esPrimera ? '1ra Quincena (Dias 1 al 15)' : '2da Quincena (Dias 16 al 30)'}`;
+    const respuesta = await fetch(url, {
+        method: 'POST',
+        headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+    });
 
-        const resumen = [
-            'ESTHER LASHES - REPORTE AUTOMATICO QUINCENAL',
-            `Periodo: ${nombrePeriodo}`,
-            '--------------------------------------------------',
-            `Monto Total Bruto: $${totalIngresos.toFixed(2)}`,
-            `Total Gastos: -$${totalGastos.toFixed(2)}`,
-            `Monto Neto (despues de gastos): $${neto.toFixed(2)}`,
-            '--------------------------------------------------',
-            'Listado de Clientas:',
-            ...(clientasLineas.length ? clientasLineas : ['  Sin clientas en este periodo']),
-            '--------------------------------------------------',
-            'Gastos:',
-            ...(gastosLineas.length ? gastosLineas : ['  Sin gastos en este periodo'])
-        ].join('\n');
+    const data = await respuesta.json();
+    if (!respuesta.ok) {
+        return {
+            ok: false,
+            status: respuesta.status,
+            error: data?.error?.message || 'Error al enviar mensaje por WhatsApp Cloud API'
+        };
+    }
 
-        const pdfBuffer = generarPdfBufferEnServidor(resumen);
-        const pdfBase64 = pdfBuffer.toString('base64');
+    return { ok: true, message: `WhatsApp enviado a ${numeroLimpio}` };
+}
 
-        for (const dest of correos) {
+async function construirReporteQuincenal(fechaReferencia = new Date(), diaCorteOverride = null) {
+    const dia = diaCorteOverride || fechaReferencia.getDate();
+    const esPrimera = dia <= 15;
+    const anio = fechaReferencia.getFullYear();
+    const mes = fechaReferencia.getMonth();
+    const claveCorte = `${anio}-${String(mes + 1).padStart(2, '0')}-d${dia}`;
+
+    const ventas = await Sale.find().sort({ createdAt: -1 });
+    const gastos = await Expense.find().sort({ createdAt: -1 });
+
+    let totalIngresos = 0;
+    const clientasLineas = [];
+
+    ventas.forEach(v => {
+        const f = new Date(v.createdAt);
+        if (f.getFullYear() === anio && f.getMonth() === mes) {
+            const d = f.getDate();
+            if ((esPrimera && d <= 15) || (!esPrimera && d > 15)) {
+                const montoVenta = v.services.reduce((acc, s) => acc + (Number(s.precioUnitario) || 0), 0);
+                totalIngresos += montoVenta;
+                const srvNombres = v.services.map(s => s.nombreServicio).join(', ');
+                const fechaCorta = f.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' });
+                clientasLineas.push(`  - [${fechaCorta}] ${v.clientName}: $${montoVenta.toFixed(2)} (${srvNombres})`);
+            }
+        }
+    });
+
+    let totalGastos = 0;
+    const gastosLineas = [];
+    gastos.forEach(g => {
+        const f = new Date(g.createdAt || Date.now());
+        if (f.getFullYear() === anio && f.getMonth() === mes) {
+            const d = f.getDate();
+            if ((esPrimera && d <= 15) || (!esPrimera && d > 15)) {
+                const montoG = Number(g.monto) || 0;
+                totalGastos += montoG;
+                gastosLineas.push(`  - ${g.descripcion}: -$${montoG.toFixed(2)}`);
+            }
+        }
+    });
+
+    const neto = totalIngresos - totalGastos;
+    const nombrePeriodo = `${fechaReferencia.toLocaleString('es-ES', { month: 'long', year: 'numeric' })} - ${esPrimera ? '1ra Quincena (Dias 1 al 15)' : '2da Quincena (Dias 16 al 30)'}`;
+
+    const resumen = [
+        'ESTHER LASHES - REPORTE AUTOMATICO QUINCENAL',
+        `Periodo: ${nombrePeriodo}`,
+        '--------------------------------------------------',
+        `Monto Total Bruto: $${totalIngresos.toFixed(2)}`,
+        `Total Gastos: -$${totalGastos.toFixed(2)}`,
+        `Monto Neto (despues de gastos): $${neto.toFixed(2)}`,
+        '--------------------------------------------------',
+        'Listado de Clientas:',
+        ...(clientasLineas.length ? clientasLineas : ['  Sin clientas en este periodo']),
+        '--------------------------------------------------',
+        'Gastos:',
+        ...(gastosLineas.length ? gastosLineas : ['  Sin gastos en este periodo'])
+    ].join('\n');
+
+    const pdfBuffer = generarPdfBufferEnServidor(resumen);
+    const pdfBase64 = pdfBuffer.toString('base64');
+
+    return { claveCorte, resumen, pdfBase64 };
+}
+
+async function ejecutarEnvioQuincenal({ forzarHoy = false } = {}) {
+    const ahora = new Date();
+    const dia = ahora.getDate();
+
+    if (!forzarHoy && dia !== 15 && dia !== 30) {
+        return { ejecutado: false, motivo: 'Hoy no es día 15 ni 30.' };
+    }
+
+    const diaCorte = forzarHoy && dia !== 15 && dia !== 30 ? 15 : dia;
+    const { claveCorte, resumen, pdfBase64 } = await construirReporteQuincenal(ahora, diaCorte);
+    const claveRegistro = forzarHoy ? `${claveCorte}-test-${Date.now()}` : claveCorte;
+
+    const filtroDestinatarios = forzarHoy
+        ? {}
+        : { ultimoEnvioClave: { $ne: claveCorte } };
+
+    const destinatarios = await ReportRecipient.find(filtroDestinatarios);
+    const resultados = [];
+
+    for (const dest of destinatarios) {
+        if (dest.tipo === 'email') {
             const envio = await enviarCorreoCuadre({
                 email: dest.valor,
                 subject: `Reporte PDF Quincenal (${claveCorte}) - Esther Lashes`,
@@ -612,15 +722,43 @@ async function verificarEnvioAutomaticoQuincena() {
                 pdfBase64,
                 pdfFilename: `reporte_quincenal_${claveCorte}.pdf`
             });
-            if (envio.ok) {
-                dest.ultimoEnvioClave = claveCorte;
+            resultados.push({ tipo: 'email', valor: dest.valor, ...envio });
+            if (envio.ok && !forzarHoy) {
+                dest.ultimoEnvioClave = claveRegistro;
+                await dest.save();
+            }
+        } else if (dest.tipo === 'whatsapp') {
+            const envioWa = await enviarWhatsAppCuadre({
+                telefono: dest.valor,
+                mensaje: resumen
+            });
+            resultados.push({ tipo: 'whatsapp', valor: dest.valor, ...envioWa });
+            if (envioWa.ok && !forzarHoy) {
+                dest.ultimoEnvioClave = claveRegistro;
                 await dest.save();
             }
         }
+    }
+
+    return { ejecutado: true, claveCorte, resultados };
+}
+
+async function verificarEnvioAutomaticoQuincena() {
+    try {
+        await ejecutarEnvioQuincenal({ forzarHoy: false });
     } catch (err) {
         console.error('Error en envío automático de quincena:', err.message);
     }
 }
+
+app.post('/api/reports/test-quincena', async (req, res) => {
+    try {
+        const resultado = await ejecutarEnvioQuincenal({ forzarHoy: true });
+        res.json(resultado);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
 
 setInterval(verificarEnvioAutomaticoQuincena, 60 * 60 * 1000);
 setTimeout(verificarEnvioAutomaticoQuincena, 10000);
